@@ -1,5 +1,6 @@
 import { build as viteBuild, defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,27 +39,41 @@ function documentationPlugin(): Plugin {
     };
 }
 
-/** Concatenate the token sheet + React extras to a non-hashed /app/style.css. */
+const legacyPath = path.join(root, 'src/legacy.css');
+const stylesPath = path.join(root, 'src/styles.css');
+
+/** Inline the token sheet at its import in the stable stylesheet. */
 function syncStableCss() {
-    const legacy = fs.readFileSync(path.join(root, 'src/legacy.css'), 'utf8');
-    const extra = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8')
-        .replace(/@import\s+['"][^'"]+['"];\s*/u, '');
+    const css = fs.readFileSync(stylesPath, 'utf8')
+        .replace(/@import\s+['"]\.\/legacy\.css['"];/u, () => fs.readFileSync(legacyPath, 'utf8'));
     const publicDir = path.join(root, 'public');
     fs.mkdirSync(publicDir, { recursive: true });
-    fs.writeFileSync(
-        path.join(publicDir, 'style.css'),
-        `/* Generated from src/legacy.css + src/styles.css. Do not edit. */\n${legacy}\n${extra}`
-    );
+    fs.writeFileSync(path.join(publicDir, 'style.css'), css);
+    return createHash('sha256').update(css).digest('hex').slice(0, 12);
 }
 
 function stableCssPlugin(): Plugin {
+    let stamp: string;
     return {
         name: 'goobster-stable-css',
         configResolved() {
-            syncStableCss();
+            stamp = syncStableCss();
         },
         buildStart() {
-            syncStableCss();
+            this.addWatchFile(legacyPath);
+            this.addWatchFile(stylesPath);
+        },
+        watchChange(id) {
+            if (id === legacyPath || id === stylesPath) stamp = syncStableCss();
+        },
+        transformIndexHtml: {
+            order: 'pre',
+            handler(html, { server }) {
+                // Let Vite add the base path and hot reload the source sheet in dev.
+                // A CSS-only release must still change the service worker's index.html hash.
+                const link = server ? 'href="/src/styles.css"' : `href="/style.css" data-version="${stamp}"`;
+                return html.replace('href="/app/style.css"', link);
+            }
         }
     };
 }

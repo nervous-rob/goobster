@@ -262,7 +262,7 @@ describe('harness WebSocket protocol', () => {
             expect(acks[0]).toMatchObject({ posted: false, error: expect.stringMatching(/queue is full/) });
         } finally {
             gbaRunService.configure({ enabled: true, client: fakeClient, logger: silentLogger, minPostIntervalMs: 0 });
-            gbaRunService._postQueues.delete(GUILD);
+            // Leave the queue for unlink() in afterEach so it can cancel the timer.
         }
     });
 

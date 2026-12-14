@@ -119,6 +119,40 @@ function validateBinaryTargets(binaries, target) {
     return violations;
 }
 
+/** Windows ships both DLLs in the addon package. Other targets use a separate npm package. */
+function sharpPackages(target) {
+    const sharp = `@img/sharp-${target.id}`;
+    return { sharp, libvips: target.platform === 'win32' ? sharp : `@img/sharp-libvips-${target.id}` };
+}
+
+/**
+ * npm can silently skip optional packages. Check the actual addon and every
+ * versioned libvips library named in its ELF, Mach-O or PE import table.
+ */
+function checkSharpBinaries(binaries, target, entries = []) {
+    const packages = sharpPackages(target);
+    const addon = binaries.find(({ rel }) => rel.startsWith(`app/node_modules/${packages.sharp}/lib/sharp-${target.id}-`) && rel.endsWith('.node'));
+    if (!addon) return { libvips: [], violations: [{ rule: 'missing-sharp-addon', rel: packages.sharp }] };
+
+    const libvips = (addon.info.needed || [])
+        .map(name => path.posix.basename(name)) // Strip @rpath/ on macOS.
+        .filter(name => name.startsWith('libvips'))
+        .map(name => `app/node_modules/${packages.libvips}/lib/${name}`);
+    if (!libvips.length) return { libvips, violations: [{ rule: 'missing-libvips-import', rel: addon.rel }] };
+    const violations = libvips
+        .filter(file => !binaries.some(({ rel }) => rel === file))
+        .map(rel => ({ rule: 'missing-libvips-binary', rel }));
+    if (target.id === 'linux-x64') {
+        const wasm = addon.rel.replaceAll('sharp-linux-x64', 'sharp-wasm32');
+        for (const rel of [wasm + '.js', wasm + '.wasm']) {
+            if (!entries.some(entry => entry.rel === rel && entry.type === 'file')) {
+                violations.push({ rule: 'missing-sharp-wasm-fallback', rel });
+            }
+        }
+    }
+    return { libvips, violations };
+}
+
 /**
  * Digest the output of `npm ci --foreground-scripts` run with
  * `npm_config_loglevel=http`: which prebuilt binaries were fetched, and
@@ -129,14 +163,10 @@ function validateBinaryTargets(binaries, target) {
 function analyzeInstallLog(text) {
     const lines = String(text || '').split(/\r?\n/);
     const prebuildFetches = [];
-    const libvips = [];
     const compileOutput = [];
     for (const line of lines) {
         const fetched = line.match(/prebuild-install http 200 (\S+)/);
         if (fetched) prebuildFetches.push(fetched[1]);
-        if (/^sharp: (Downloading|Using cached) /.test(line) || /^sharp: Integrity check passed/.test(line)) {
-            libvips.push(line.replace(/\s+/g, ' ').trim());
-        }
         if (/^\s*(npm )?gyp (info|ERR!|WARN|http)\b|make: (Entering|Leaving) directory|MSBuild|^\s*(g\+\+|gcc|cc|c\+\+|clang\+*)\s+-|xcodebuild|\bcl\.exe\b/i.test(line)) {
             compileOutput.push(line.trim().slice(0, 160));
         }
@@ -144,7 +174,6 @@ function analyzeInstallLog(text) {
     }
     return {
         prebuildFetches: [...new Set(prebuildFetches)],
-        libvips: [...new Set(libvips)],
         compileOutput
     };
 }
@@ -172,6 +201,8 @@ module.exports = {
     validatePayloadEntries,
     findCompileTraces,
     validateBinaryTargets,
+    sharpPackages,
+    checkSharpBinaries,
     analyzeInstallLog,
     isCodeFileExcluded,
     toPosix

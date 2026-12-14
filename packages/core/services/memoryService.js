@@ -253,18 +253,24 @@ class MemoryService {
      */
     async _prune(guildId) {
         const max = aiConfig.memory.maxEntriesPerGuild;
-        const pruned = (await db.run(
-            `DELETE FROM memory_embeddings
-             WHERE guildId = @guildId
-               AND id NOT IN (
-                   SELECT id FROM memory_embeddings
-                   WHERE guildId = @guildId
-                   ORDER BY id DESC LIMIT @max
-               )`,
-            { guildId, max }
-        )).changes;
-        const retained = await this.applyRetention(guildId);
-        if (pruned > 0 || retained > 0) await this.cleanupVecIndex();
+        let pruned = 0;
+        // SQLite treats a negative OFFSET as zero, which would erase all guild memories.
+        if (Number.isSafeInteger(max) && max >= 0) {
+            // Seek the first excess id in (guildId, id). At or below the cap
+            // the subquery returns NULL, so there is no range to delete.
+            pruned = (await db.run(
+                `DELETE FROM memory_embeddings
+                 WHERE guildId = @guildId AND id <= (
+                     SELECT id FROM memory_embeddings
+                     WHERE guildId = @guildId
+                     ORDER BY id DESC LIMIT 1 OFFSET @max
+                 )`,
+                { guildId, max }
+            )).changes;
+        }
+        const expired = await this.applyRetention(guildId);
+        // Retention already cleans the entire vector index when it deletes rows.
+        if (pruned > 0 && expired === 0) await this.cleanupVecIndex();
     }
 
     /**

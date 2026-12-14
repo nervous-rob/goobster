@@ -225,8 +225,4 @@ function formatSearchResults(results) {
     }).join('\n\n');
 }
 
-// Periodic cleanup of cached results and expired approval requests.
-// unref() so the timer never keeps the process alive (e.g. in tests).
-setInterval(() => AISearchHandler.cleanupOldResults(), 300000).unref();
-
 module.exports = AISearchHandler;

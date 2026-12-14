@@ -322,12 +322,10 @@ async function runChatInteraction(interaction, thread = null) {
             conversationId
         });
 
-        // Start typing indicator
-        if (thread) {
-            await thread.sendTyping();
-        } else if (interaction.channel) {
-            await interaction.channel.sendTyping();
-        }
+        // Discord message turns may already have signalled typing while
+        // downloading attachments. Other surfaces keep their own callbacks.
+        const refreshTyping = interaction.refreshTyping ?? (async () => (thread || interaction.channel)?.sendTyping?.());
+        await refreshTyping();
 
         // Get conversation history with summary management
         const conversationHistory = await getContextWithSummary(thread, guildConvId, userId, interaction);
@@ -349,7 +347,7 @@ async function runChatInteraction(interaction, thread = null) {
             conversationScopeId,
             interaction.member ?? { user: interaction.user }
         );
-        const botPreferredName = await getBotPreferredName(
+        const botPreferredName = interaction.botPreferredName ?? await getBotPreferredName(
             conversationScopeId,
             interaction.guild?.members?.me
         );
@@ -517,12 +515,7 @@ async function runChatInteraction(interaction, thread = null) {
         
         // Generate response
         try {
-            // Start typing indicator
-            if (thread) {
-                await thread.sendTyping();
-            } else if (interaction.channel) {
-                await interaction.channel.sendTyping();
-            }
+            await refreshTyping();
             
             // -- Function-calling capable request --
             // Web pseudo-interactions use synthetic "web:<userId>:<key>"
@@ -630,7 +623,7 @@ async function runChatInteraction(interaction, thread = null) {
                 onDelta: canStream ? onDelta : null,
                 onRoundStart: () => {
                     streamedText = '';
-                    interaction.channel?.sendTyping?.().catch(() => {});
+                    refreshTyping().catch(() => {});
                 },
                 // Web chat's Stop button (Discord interactions never set this)
                 shouldAbort: typeof interaction.shouldAbort === 'function'

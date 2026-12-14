@@ -137,6 +137,25 @@ async function startCoreRuntime({
         }
     };
 
+    // Database maintenance belongs to the scheduler process. Importing chat
+    // utilities in an API worker or a CLI must not start another sweep.
+    function scheduleMaintenance(label, intervalMs, run) {
+        let pending;
+        const timer = setInterval(() => {
+            if (pending) return;
+            pending = Promise.resolve().then(run)
+                .catch(error => logger.error?.(`[runtime] ${label} failed: ${error.message}`))
+                .finally(() => { pending = null; });
+        }, intervalMs);
+        timer.unref?.();
+        onPause(() => clearInterval(timer));
+        inFlight.push(() => Boolean(pending));
+        stoppers.push(async () => {
+            clearInterval(timer);
+            await pending;
+        });
+    }
+
     /**
      * Run one startup step; a failure disables that worker only. A step whose
      * owning feature is not active is never invoked: the callback does not
@@ -391,6 +410,14 @@ async function startCoreRuntime({
             services.followupTimer = timer;
             stoppers.push(async () => clearInterval(timer));
             onPause(() => clearInterval(timer));
+        });
+        await step('searchCleanup', () => {
+            const search = load('aiSearchHandler', () => require('../utils/aiSearchHandler'));
+            scheduleMaintenance('Search cleanup', 5 * 60_000, () => search.cleanupOldResults());
+        });
+        await step('databaseHealth', () => {
+            const chatDb = load('chatDb', () => require('../utils/chat/chatDb'));
+            scheduleMaintenance('Database health check', 10 * 60_000, () => chatDb.checkDatabaseHealth());
         });
         await step('personalHeartbeat', () => {
             const PersonalHeartbeatService = load('PersonalHeartbeatService', () => require('../services/personalHeartbeatService'));

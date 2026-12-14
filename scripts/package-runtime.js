@@ -434,8 +434,11 @@ function pruneForTarget(nodeModules, target) {
     }
     for (const name of fs.readdirSync(sodium)) if (name !== keep) drop(`sodium-native/prebuilds/${name}`);
 
-    // npm installs both libc variants of napi-rs packages (no `libc` in the lockfile).
+    // Sharp needs the WebAssembly fallback on Linux CPUs without x86-64-v2.
+    if (target.id !== 'linux-x64') drop('@img/sharp-wasm32');
     if (target.platform === 'linux') {
+        drop(`@img/sharp-linuxmusl-${target.arch}`);
+        drop(`@img/sharp-libvips-linuxmusl-${target.arch}`);
         for (const scope of ['', ...fs.readdirSync(nodeModules).filter(name => name.startsWith('@'))]) {
             const dir = path.join(nodeModules, scope);
             for (const name of fs.readdirSync(dir)) if (/-musl$/.test(name)) drop(path.posix.join(scope, name));
@@ -447,7 +450,6 @@ function pruneForTarget(nodeModules, target) {
     drop('better-sqlite3/src');
     drop('better-sqlite3/binding.gyp');
     drop('sharp/src');
-    drop('sharp/binding.gyp');
     return removed;
 }
 
@@ -824,16 +826,16 @@ async function main() {
     // 4. Verify what was produced.
     const entries = walk(outDir);
     const binaries = inspectBinaries(outDir, entries);
+    const sharp = rules.checkSharpBinaries(binaries, target, entries);
     const violations = [
         ...rules.validatePayloadEntries(entries),
         ...rules.findCompileTraces(entries),
         ...rules.validateBinaryTargets(binaries, target),
+        ...sharp.violations,
         ...installLog.compileOutput.map(line => ({ rule: 'compiler-output-in-npm-log', rel: line }))
     ];
-    for (const must of ['better-sqlite3', 'sharp']) {
-        if (!installLog.prebuildFetches.some(url => url.includes(must))) {
-            violations.push({ rule: 'no-prebuild-download-logged', rel: must });
-        }
+    if (!installLog.prebuildFetches.some(url => url.includes('better-sqlite3'))) {
+        violations.push({ rule: 'no-prebuild-download-logged', rel: 'better-sqlite3' });
     }
     const licenses = collectLicenses(nodeModules);
     const nonPermissive = licenses.filter(entry => !PERMISSIVE_LICENSE.test(entry.license));
@@ -876,7 +878,7 @@ async function main() {
         layout: { codeRoot: 'app', runtime: 'runtime', launcher: target.platform === 'win32' ? 'bin/goobster-api.cmd' : 'bin/goobster-api', managerLauncher: target.platform === 'win32' ? 'bin/goobster-manager.cmd' : 'bin/goobster-manager' },
         payloadDigest,
         prebuiltBinariesFetched: installLog.prebuildFetches,
-        libvips: installLog.libvips,
+        libvips: sharp.libvips,
         baselines: summarizeBaselines(binaries),
         nativeBinaries: binaries.map(({ rel, size, info }) => {
             const { symbolVersions, ...summary } = info; // eslint-disable-line no-unused-vars

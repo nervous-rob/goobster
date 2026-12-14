@@ -115,8 +115,29 @@ class MusicService extends EventEmitter {
         // Ensure music cache directory exists
         this.ensureMusicCacheDir();
         
-        // Track memory usage
-        this.startMemoryMonitoring();
+        // A listener per track retains every old connection and audio resource.
+        this.backgroundConnection = null;
+        this.memoryMonitorInterval = null;
+        this.player.on('stateChange', (previous, current) => {
+            if (previous.resource && previous.resource !== current.resource) {
+                this.activeResources.delete(previous.resource);
+            }
+            if (current.status === AudioPlayerStatus.Playing) {
+                this.startMemoryMonitoring();
+            } else {
+                this.stopMemoryMonitoring();
+            }
+            if (current.status === AudioPlayerStatus.Idle && !this.loopingEnabled) {
+                this.backgroundConnection = null;
+            }
+            if (current.status === AudioPlayerStatus.AutoPaused && this.backgroundConnection) {
+                try {
+                    this.backgroundConnection.subscribe(this.player);
+                } catch (error) {
+                    console.error('Failed to resubscribe after AutoPause:', error);
+                }
+            }
+        });
 
         // Add playlist management
         this.playlists = new Map(); // Map<guildId, Map<playlistName, playlistObject>>
@@ -132,6 +153,7 @@ class MusicService extends EventEmitter {
     }
     
     startMemoryMonitoring() {
+        if (this.memoryMonitorInterval) return;
         // Monitor memory usage every 30 seconds (unref: never keeps the process alive)
         this.memoryMonitorInterval = setInterval(() => {
             const memoryUsage = process.memoryUsage();
@@ -143,6 +165,11 @@ class MusicService extends EventEmitter {
             });
         }, 30000);
         this.memoryMonitorInterval.unref?.();
+    }
+
+    stopMemoryMonitoring() {
+        clearInterval(this.memoryMonitorInterval);
+        this.memoryMonitorInterval = null;
     }
 
     async ensureMusicCacheDir() {
@@ -369,6 +396,7 @@ class MusicService extends EventEmitter {
 
             // Play the music
             console.log('Starting playback');
+            this.backgroundConnection = null;
             this.player.play(resource);
             
             // Subscribe connection to player with error handling
@@ -377,39 +405,12 @@ class MusicService extends EventEmitter {
                 if (!subscription) {
                     throw new Error('Failed to subscribe connection to player');
                 }
+                this.backgroundConnection = connection;
                 console.log('Successfully subscribed connection to player');
             } catch (error) {
                 console.error('Error subscribing connection:', error);
                 throw error;
             }
-
-            // Set up player state monitoring with more detailed logging
-            this.player.on(AudioPlayerStatus.Playing, () => {
-                console.log('Player status: Playing', {
-                    volume: resource.volume?.volume,
-                    playbackDuration: resource.playbackDuration,
-                    audioResource: !!resource
-                });
-            });
-
-            this.player.on(AudioPlayerStatus.Idle, () => {
-                console.log('Player status: Idle');
-            });
-
-            this.player.on(AudioPlayerStatus.Buffering, () => {
-                console.log('Player status: Buffering');
-            });
-
-            this.player.on(AudioPlayerStatus.AutoPaused, () => {
-                console.log('Player status: AutoPaused - This usually means no voice connection is subscribed');
-                // Try to resubscribe
-                try {
-                    connection.subscribe(this.player);
-                    console.log('Attempted to resubscribe connection');
-                } catch (error) {
-                    console.error('Failed to resubscribe after AutoPause:', error);
-                }
-            });
 
             // Return the player for external control
             return this.player;
@@ -624,6 +625,8 @@ class MusicService extends EventEmitter {
     }
 
     stopMusic() {
+        this.backgroundConnection = null;
+        this.stopMemoryMonitoring();
         this.loopingEnabled = false;
         if (this.crossfadeTimeout) {
             clearTimeout(this.crossfadeTimeout);
@@ -736,10 +739,6 @@ class MusicService extends EventEmitter {
     // Make sure to clean up resources properly when the bot is shutting down
     dispose() {
         // Clear all intervals
-        if (this.memoryMonitorInterval) {
-            clearInterval(this.memoryMonitorInterval);
-        }
-        
         if (this.statusUpdateInterval) {
             clearInterval(this.statusUpdateInterval);
         }
@@ -868,6 +867,7 @@ class MusicService extends EventEmitter {
             }
             
             // Play the audio
+            this.backgroundConnection = null;
             this.player.play(resource);
             
             // Subscribe the connection to the player

@@ -35,6 +35,7 @@ jest.mock('@goobster/core/services/embeddingService', () => {
 });
 
 const db = require('@goobster/core/db');
+const aiConfig = require('@goobster/core/config/aiConfig');
 const memoryService = require('@goobster/core/services/memoryService');
 const privacyService = require('@goobster/core/services/privacyService');
 
@@ -140,6 +141,50 @@ describe('indexed remember/recall', () => {
 });
 
 describe('vec index sync and hygiene', () => {
+    async function pruneWithCap(guildId, cap) {
+        const limit = jest.replaceProperty(aiConfig.memory, 'maxEntriesPerGuild', cap);
+        try {
+            await memoryService._prune(guildId);
+        } finally {
+            limit.restore();
+        }
+    }
+
+    test.each([
+        [5000, [1, 2, 3]],
+        [3, [1, 2, 3]],
+        [1, [3]],
+        [0, []],
+        [-1, [1, 2, 3]]
+    ])('pruning with a cap of %i keeps the newest memories and their vectors per guild', async (cap, kept) => {
+        const other = '500000000000000005';
+        const content = i => `remember this message number ${i}`;
+        for (const [guildId, i] of [[GUILD, 1], [other, 0], [GUILD, 2], [GUILD, 3]]) {
+            expect(await memoryService.remember({ guildId, content: content(i) })).toBe(true);
+        }
+
+        await pruneWithCap(GUILD, cap);
+        const rows = await db.all('SELECT content FROM memory_embeddings ORDER BY content');
+        expect(rows.map(r => r.content)).toEqual([0, ...kept].map(content));
+        expect(await vecIndexCount()).toBe(kept.length + 1);
+    });
+
+    test('size and age limits together clean the vector index once', async () => {
+        await seedMemories();
+        await db.run("UPDATE memory_embeddings SET createdAt = '2000-01-01 00:00:00' WHERE authorId = @id", { id: USER_B });
+        await db.run('INSERT INTO guild_settings (guildId, memory_retention_days) VALUES (@g, 30)', { g: GUILD });
+        const cleanup = jest.spyOn(memoryService, 'cleanupVecIndex');
+        try {
+            await pruneWithCap(GUILD, 2);
+            expect(cleanup).toHaveBeenCalledTimes(1);
+            expect(await vecIndexCount()).toBe(1);
+            expect(await db.all('SELECT content FROM memory_embeddings')).toEqual([{ content: expect.stringContaining('deploy') }]);
+        } finally {
+            cleanup.mockRestore();
+            await db.run('DELETE FROM guild_settings WHERE guildId = @g', { g: GUILD });
+        }
+    });
+
     test('syncVecIndex backfills rows stored without the index', async () => {
         // Simulate a database written before the vec index existed
         await db.run(

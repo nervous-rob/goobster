@@ -30,6 +30,7 @@ jest.mock('@goobster/core/services/activityService', () => ({
 
 const aiService = require('@goobster/core/services/aiService');
 const { handleChatInteraction } = require('@goobster/core/utils/chatHandler');
+const { getBotPreferredName } = require('@goobster/core/utils/guildContext');
 const guildSettings = require('@goobster/core/utils/guildSettings');
 const replyDetection = require('@goobster/core/utils/replyDetection');
 const messageCreate = require('@goobster/bot/events/messageCreate');
@@ -251,6 +252,34 @@ describe('replyDetection.shouldRespond', () => {
 });
 
 describe('messageCreate reply handling', () => {
+    test('rapid typing updates share a request and a long turn can refresh it', async () => {
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+        try {
+            const message = makeMessage({ content: `<@${BOT_ID}> hello`, mentionedUserIds: [BOT_ID] });
+            await messageCreate.execute(message);
+            const [turn] = handleChatInteraction.mock.calls[0];
+            await turn.refreshTyping();
+            await turn.deferReply();
+            expect(message.channel.sendTyping).toHaveBeenCalledTimes(1);
+            clock.mockReturnValue(18_000);
+            await turn.refreshTyping();
+            expect(message.channel.sendTyping).toHaveBeenCalledTimes(2);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    test('resolves the bot nickname once for address detection, stripping and chat', async () => {
+        getBotPreferredName.mockResolvedValueOnce('Gooby');
+        await messageCreate.execute(makeMessage({ content: '@Gooby how are you?' }));
+
+        expect(getBotPreferredName).toHaveBeenCalledTimes(1);
+        expect(handleChatInteraction).toHaveBeenCalledWith(expect.objectContaining({
+            content: 'how are you?',
+            botPreferredName: 'Gooby'
+        }));
+    });
+
     test('answers a mention-free reply to Goobster\'s last message', async () => {
         aiService.generateText.mockResolvedValue('reply');
         await messageCreate.execute(makeBotMessage('I\'d start with the smaller one.'));

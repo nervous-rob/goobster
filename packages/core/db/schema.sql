@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS memory_embeddings (
 
 CREATE INDEX IF NOT EXISTS idx_memory_guild_time ON memory_embeddings(guildId, createdAt);
 CREATE INDEX IF NOT EXISTS idx_memory_guild_model ON memory_embeddings(guildId, model);
+CREATE INDEX IF NOT EXISTS idx_memory_guild_id ON memory_embeddings(guildId, id);
 
 -- ---------------------------------------------------------------------------
 -- Distilled facts (curated knowledge about users and servers)

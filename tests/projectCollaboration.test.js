@@ -395,6 +395,7 @@ describe('member erasure', () => {
 describe('actor-charged limits and agent_prompt', () => {
     test('active-job cap charges the actor, not the owner', async () => {
         const svc = makeService({ observatory: { maxActiveJobsPerUser: 1 } });
+        const jobLoops = jest.spyOn(svc, '_jobLoop');
         await svc.createProject({ userId: OWNER, name: 'Lab' });
         await svc.createProject({ userId: OWNER, name: 'Other' });
         await acceptInvite(svc, { project: 'lab' });
@@ -438,7 +439,9 @@ describe('actor-charged limits and agent_prompt', () => {
         expect(ownerJob.mode).toBe('background');
         await svc.cancel({ userId: MEMBER, jobId: memberJob.jobId });
         await svc.cancel({ userId: OWNER, jobId: ownerJob.jobId });
-        await new Promise(resolve => setTimeout(resolve, 300));
+        // Cancellation only requests a stop. Let both workers finish their
+        // snapshots and post-settlement work before the next test resets the DB.
+        await Promise.all(jobLoops.mock.results.map(result => result.value));
     });
 
     test('agent_prompt create/edit is owner-only; deterministic actions stay member-editable', async () => {

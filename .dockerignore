@@ -1,13 +1,16 @@
 # Dependencies
-node_modules
+**/node_modules
 npm-debug.log
 yarn-debug.log
 yarn-error.log
 
-# Environment files
+# Configuration and runtime data are mounted when the container starts.
+config.json
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+data/*
+!data/ambience
 
 # Version control
 .git
@@ -24,7 +27,8 @@ logs
 *.log
 
 # Build output
-dist
+**/dist
+apps/web/public/style.css
 build
 
 # Cache and temporary files
@@ -34,6 +38,8 @@ tmp
 temp
 
 # Test files
+test-results
+playwright-report
 __tests__
 *.test.js
 *.spec.js

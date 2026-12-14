@@ -130,25 +130,78 @@ describe('validateBinaryTargets', () => {
     });
 });
 
+describe('checkSharpBinaries', () => {
+    test('the lockfile pins the optional native packages for every target', () => {
+        const { packages } = require('../package-lock.json');
+        expect(packages['node_modules/@img/sharp-wasm32']).toMatchObject({
+            version: packages['node_modules/sharp'].version,
+            integrity: expect.stringMatching(/^sha512-/)
+        });
+        for (const id of Object.keys(rules.TARGETS)) {
+            const { sharp, libvips } = rules.sharpPackages(rules.resolveTarget(id));
+            for (const name of new Set([sharp, libvips])) {
+                expect(packages[`node_modules/${name}`]).toMatchObject({
+                    version: packages['node_modules/sharp'].optionalDependencies[name],
+                    integrity: expect.stringMatching(/^sha512-/)
+                });
+            }
+        }
+    });
+
+    test('Linux x64 also needs the matching WebAssembly fallback for older CPUs', () => {
+        const target = rules.resolveTarget('linux-x64');
+        const addon = {
+            rel: 'app/node_modules/@img/sharp-linux-x64/lib/sharp-linux-x64-0.35.6.node',
+            info: { needed: ['libvips-cpp.so.42'] }
+        };
+        const binaries = [addon, file('app/node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.42')];
+        const wasm = 'app/node_modules/@img/sharp-wasm32/lib/sharp-wasm32-0.35.6.node';
+        const files = [file(wasm + '.js'), file(wasm + '.wasm')];
+        expect(rules.checkSharpBinaries(binaries, target, files).violations).toEqual([]);
+        for (const missing of files) {
+            expect(rules.checkSharpBinaries(binaries, target, files.filter(entry => entry !== missing)).violations)
+                .toEqual([{ rule: 'missing-sharp-wasm-fallback', rel: missing.rel }]);
+        }
+    });
+
+    test.each([
+        ['linux-arm64', 'libvips-cpp.so.8.18.8'],
+        ['darwin-x64', '@rpath/libvips-cpp.8.18.8.dylib']
+    ])('%s needs the exact library imported by the target addon', (id, imported) => {
+        const target = rules.resolveTarget(id);
+        const addon = { rel: `app/node_modules/@img/sharp-${id}/lib/sharp-${id}-0.35.6.node`, info: { needed: [imported, 'libc.so.6'] } };
+        const rel = `app/node_modules/@img/sharp-libvips-${id}/lib/${path.posix.basename(imported)}`;
+        expect(rules.checkSharpBinaries([addon, { rel }], target)).toEqual({ libvips: [rel], violations: [] });
+        expect(rules.checkSharpBinaries([{ rel }], target).violations[0].rule).toBe('missing-sharp-addon');
+        expect(rules.checkSharpBinaries([addon, { rel: rel.replace('8.18.8', '8.18.7') }], target).violations)
+            .toEqual([{ rule: 'missing-libvips-binary', rel }]);
+    });
+
+    test('Windows bundles both imported DLLs alongside the addon', () => {
+        const target = rules.resolveTarget('win32-x64');
+        const dir = 'app/node_modules/@img/sharp-win32-x64/lib/';
+        const needed = ['libvips-42.dll', 'libvips-cpp-8.18.8.dll'];
+        const addon = { rel: `${dir}sharp-win32-x64-0.35.6.node`, info: { needed } };
+        const dlls = needed.map(name => ({ rel: dir + name }));
+        expect(rules.checkSharpBinaries([addon, ...dlls], target).violations).toEqual([]);
+        expect(rules.checkSharpBinaries([addon, dlls[1]], target).violations)
+            .toEqual([{ rule: 'missing-libvips-binary', rel: dlls[0].rel }]);
+    });
+});
+
 describe('analyzeInstallLog', () => {
     const prebuilt = [
-        '> better-sqlite3@11.10.0 install',
+        '> better-sqlite3@12.11.1 install',
         '> prebuild-install || node-gyp rebuild --release',
-        'prebuild-install http request GET https://github.com/WiseLibs/better-sqlite3/releases/download/v11.10.0/better-sqlite3-v11.10.0-node-v127-linux-x64.tar.gz',
-        'prebuild-install http 200 https://github.com/WiseLibs/better-sqlite3/releases/download/v11.10.0/better-sqlite3-v11.10.0-node-v127-linux-x64.tar.gz',
-        '> sharp@0.32.6 install',
-        '> (node install/libvips && node install/dll-copy && prebuild-install) || (node install/can-compile && node-gyp rebuild && node install/dll-copy)',
-        'sharp: Downloading https://github.com/lovell/sharp-libvips/releases/download/v8.14.5/libvips-8.14.5-linux-x64.tar.br',
-        'sharp: Integrity check passed for linux-x64',
-        'prebuild-install http 200 https://github.com/lovell/sharp/releases/download/v0.32.6/sharp-v0.32.6-napi-v7-linux-x64.tar.gz'
+        'prebuild-install http request GET https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v127-linux-x64.tar.gz',
+        'prebuild-install http 200 https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v127-linux-x64.tar.gz'
     ].join('\n');
 
     test('echoed install scripts that merely mention node-gyp are not a compile', () => {
         const result = rules.analyzeInstallLog(prebuilt);
         expect(result.compileOutput).toEqual([]);
-        expect(result.prebuildFetches).toHaveLength(2);
-        expect(result.prebuildFetches[0]).toContain('better-sqlite3-v11.10.0-node-v127-linux-x64.tar.gz');
-        expect(result.libvips).toHaveLength(2);
+        expect(result.prebuildFetches).toHaveLength(1);
+        expect(result.prebuildFetches[0]).toContain('better-sqlite3-v12.11.1-node-v127-linux-x64.tar.gz');
     });
 
     test('node-gyp runtime output, make and compiler lines are a compile', () => {

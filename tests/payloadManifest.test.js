@@ -227,6 +227,12 @@ describe('ownership', () => {
         }
     });
 
+    test('Sharp owns the fallback it requires through a package subpath', () => {
+        const fallback = ownership.dependencies.find(dep => dep.name === '@img/sharp-wasm32');
+        expect(fallback.loadedBy).toContain('sharp');
+        expect(fallback.owners).toEqual(ownership.dependencies.find(dep => dep.name === 'sharp').owners);
+    });
+
     test('a declared dependency that no source file imports is reported unreferenced', () => {
         // The lockfile is the manifest's source of declared dependencies;
         // add one that nothing requires (the shape play-dl had) and a
