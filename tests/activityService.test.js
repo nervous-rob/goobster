@@ -65,6 +65,25 @@ describe('recordMessage', () => {
         expect(count).toBe(0);
     });
 
+    test('checks exclusions on every increment of an existing counter', async () => {
+        const channel = { guildId: GUILD, channelId: '300000000000000005' };
+        const entry = { ...channel, userId: '300000000000000006' };
+        await activityService.recordMessage(entry);
+        await db.run(
+            'INSERT INTO memory_channel_exclusions (guildId, channelId) VALUES (@guildId, @channelId)',
+            channel
+        );
+        await activityService.recordMessage(entry);
+        expect(await activityService.getUserStats(entry)).toEqual({ rows: 1, messages: 1 });
+
+        await db.run(
+            'DELETE FROM memory_channel_exclusions WHERE guildId = @guildId AND channelId = @channelId',
+            channel
+        );
+        await activityService.recordMessage(entry);
+        expect(await activityService.getUserStats(entry)).toEqual({ rows: 1, messages: 2 });
+    });
+
     test('ignores incomplete entries without throwing', async () => {
         await expect(activityService.recordMessage({ guildId: GUILD, channelId: null, userId: USER })).resolves.toBeUndefined();
         await expect(activityService.recordMessage({})).resolves.toBeUndefined();

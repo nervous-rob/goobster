@@ -112,7 +112,7 @@ module.exports = {
         // messageCreate#09 explicit address
         // If explicitly addressed, handle the message as before
         if (isMentioned || roleStyleBotMention || isReplyToBot) {
-            await handleExplicitMention(message, roleStyleBotMention);
+            await handleExplicitMention(message, botNickname, roleStyleBotMention);
             return;
         }
 
@@ -138,7 +138,7 @@ module.exports = {
                 const verdict = await replyDetection.shouldRespond(message);
                 if (verdict.respond) {
                     console.log(`Reply detected (${verdict.reason}): "${message.content}"`);
-                    await respondToMessage(message, message.content.trim());
+                    await respondToMessage(message, message.content.trim(), botNickname);
                     return;
                 }
             }
@@ -167,7 +167,7 @@ module.exports = {
             // If we should respond, handle it
             if (detectionResult.shouldRespond) {
                 console.log(`Dynamic response triggered (${detectionResult.confidence.toFixed(2)}, ${detectionResult.thresholdCategory}): "${message.content}"`);
-                await respondToMessage(message, message.content);
+                await respondToMessage(message, message.content, botNickname);
             } else {
                 // Still update context for messages we don't respond to
                 intentDetectionHandler.updateContext(message.channel.id, message, false);
@@ -188,8 +188,6 @@ async function handleDirectMessage(message) {
         // Reply-to-edit works in DMs too
         if (await maybeHandleImageEditReply(message, await fetchRepliedToMessage(message))) return;
 
-        await message.channel.sendTyping();
-
         // Strip any explicit bot mention; the rest of the text is the prompt
         const content = message.content
             .replace(new RegExp(`<@!?${message.client.user.id}>`, 'g'), '')
@@ -203,6 +201,7 @@ async function handleDirectMessage(message) {
         }
 
         const pseudoInteraction = createPseudoInteraction(message, content);
+        await pseudoInteraction.refreshTyping();
         await enrichPseudoInteractionAttachments(pseudoInteraction, message);
         await handleChatInteraction(pseudoInteraction);
     } catch (error) {
@@ -257,13 +256,13 @@ async function maybeHandleImageEditReply(message, repliedTo) {
  * Run a message through the chat pipeline as if it were a /chat prompt.
  * @param {Object} message - The Discord message
  * @param {string} content - The prompt text (mentions already stripped)
+ * @param {string} botNickname - The bot's nickname resolved during address detection
  * @param {boolean} [isRoleStyleBotMention] - Whether this is a role-style bot mention
  */
-async function respondToMessage(message, content, isRoleStyleBotMention = false) {
-    // Start typing indicator immediately
-    await message.channel.sendTyping();
-
+async function respondToMessage(message, content, botNickname, isRoleStyleBotMention = false) {
     const pseudoInteraction = createPseudoInteraction(message, content, isRoleStyleBotMention);
+    pseudoInteraction.botPreferredName = botNickname;
+    await pseudoInteraction.refreshTyping();
     await enrichPseudoInteractionAttachments(pseudoInteraction, message);
     await handleChatInteraction(pseudoInteraction);
 
@@ -273,13 +272,11 @@ async function respondToMessage(message, content, isRoleStyleBotMention = false)
 /**
  * Handle a message with an explicit mention
  * @param {Object} message - The Discord message
+ * @param {string} botNickname - The bot's nickname resolved during address detection
  * @param {boolean} isRoleStyleBotMention - Whether this is a role-style bot mention
  */
-async function handleExplicitMention(message, isRoleStyleBotMention) {
+async function handleExplicitMention(message, botNickname, isRoleStyleBotMention) {
     try {
-        // Get the bot's nickname for this guild
-        const botNickname = await getBotPreferredName(message.guild.id, message.guild.members.me);
-
         // Remove all types of mentions from the message
         let content = message.content
             .replace(new RegExp(`<@!?${message.client.user.id}>`, 'g'), '') // Remove direct mentions
@@ -303,7 +300,7 @@ async function handleExplicitMention(message, isRoleStyleBotMention) {
             );
         }
 
-        await respondToMessage(message, content, isRoleStyleBotMention);
+        await respondToMessage(message, content, botNickname, isRoleStyleBotMention);
     } catch (error) {
         console.error('Error handling mention:', error);
         await message.reply({
@@ -379,6 +376,16 @@ function createPseudoInteraction(message, content, isRoleStyleBotMention = false
     // Make sure guild is properly included and accessed
     const guild = message.guild;
 
+    // Discord shows typing for ten seconds. Share one indicator across
+    // attachment download, prompt assembly and rapid tool rounds in this turn.
+    let lastTypingAt = -Infinity;
+    const refreshTyping = async () => {
+        const now = Date.now();
+        if (now - lastTypingAt < 8000) return;
+        lastTypingAt = now;
+        await message.channel.sendTyping();
+    };
+
     // Image attachments enable vision in the AI providers
     const imageUrls = [...message.attachments.values()]
         .filter(a => a.contentType?.startsWith('image/'))
@@ -397,9 +404,8 @@ function createPseudoInteraction(message, content, isRoleStyleBotMention = false
         incomingAttachments: null,
         isRoleStyleBotMention: isRoleStyleBotMention,
         member: message.member, // Add member property for nickname resolution
-        deferReply: async () => {
-            return message.channel.sendTyping();
-        },
+        refreshTyping,
+        deferReply: refreshTyping,
         editReply: async (response) => {
             if (response === '✅') {
                 // Don't send checkmark for message-based interactions
@@ -417,4 +423,4 @@ function createPseudoInteraction(message, content, isRoleStyleBotMention = false
             getString: () => content
         }
     };
-} 
+}

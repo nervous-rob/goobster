@@ -7,18 +7,15 @@
 #             -v goobster-logs:/app/logs \
 #             goobster
 
-# Vite/React client (Phase 4 flip). Copied into the runtime image so /app
-# is the React SPA when apps/web/dist exists. Leftover HTML is rollback.
+# Build the portal without installing the server's native dependencies.
 FROM node:22-bookworm-slim AS web
 WORKDIR /app
 COPY package*.json ./
-COPY packages/core/package.json packages/core/
-COPY apps/bot/package.json apps/bot/
-COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
-COPY apps/sandbox/package.json apps/sandbox/
-RUN npm ci
+RUN npm ci --workspace=@goobster/web --no-audit --no-fund
 COPY apps/web apps/web
+COPY packages/core/features packages/core/features
+COPY scripts/lib/frontendChunks.js scripts/lib/
 COPY README.md ./
 COPY documentation documentation
 RUN npm run build -w @goobster/web
@@ -53,15 +50,16 @@ WORKDIR /app
 # On arm64, @discordjs/opus may fall back to a source build; its gyp config
 # omits OPUS_ARM_MAY_HAVE_NEON_INTR, breaking the NEON code under newer GCC
 # (see https://github.com/discordjs/opus/issues/175), so define it here.
-# Workspace manifests must all be present before npm ci (monorepo).
+# Stage only server workspaces. The portal ships as prebuilt assets.
 COPY package*.json ./
 COPY packages/core/package.json packages/core/
 COPY apps/bot/package.json apps/bot/
 COPY apps/api/package.json apps/api/
-COPY apps/web/package.json apps/web/
+COPY apps/manager/package.json apps/manager/
+COPY apps/mcp/package.json apps/mcp/
 COPY apps/sandbox/package.json apps/sandbox/
 RUN if [ "$(uname -m)" = "aarch64" ]; then export CFLAGS="-DOPUS_ARM_MAY_HAVE_NEON_INTR"; fi && \
-    npm ci --omit=dev
+    npm ci --omit=dev --workspaces --no-audit --no-fund
 
 # Copy application source
 COPY . .

@@ -7,18 +7,16 @@
   "main": "index.js",
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",
-    "@discordjs/builders": "^1.7.0",
-    "@discordjs/rest": "^2.2.0",
+    "@discordjs/builders": "^1.15.0",
     "@discordjs/voice": "^0.19.2",
     "@goobster/core": "*",
-    "axios": "^1.7.9",
-    "cors": "^2.8.5",
-    "cron-parser": "^5.0.4",
-    "discord.js": "^14.26.4",
-    "express": "^4.18.2",
-    "katex": "^0.18.4",
-    "mime": "^3.0.0",
-    "ws": "^8.21.1"
+    "axios": "^1.22.0",
+    "cors": "^2.8.6",
+    "cron-parser": "^5.10.7",
+    "discord.js": "^14.28.1",
+    "express": "^4.22.3",
+    "katex": "^0.18.10",
+    "ws": "^8.23.2"
   },
   "engines": {
     "node": ">=20.0.0"

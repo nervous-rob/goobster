@@ -100,6 +100,18 @@ afterAll(async () => {
 });
 
 describe('budget and deadline selection', () => {
+    test('the chat pipeline uses a shared typing indicator when the caller supplies one', async () => {
+        aiService.chat.mockResolvedValue({ content: 'Hello.', toolCalls: [] });
+        const { interaction } = webInteraction();
+        interaction.refreshTyping = jest.fn().mockResolvedValue(undefined);
+        interaction.channel.sendTyping = jest.fn().mockResolvedValue(undefined);
+
+        await handleChatInteraction(interaction);
+
+        expect(interaction.refreshTyping).toHaveBeenCalled();
+        expect(interaction.channel.sendTyping).not.toHaveBeenCalled();
+    });
+
     test('a turn that offers the observatory tool runs with the project budget and the surface deadline', async () => {
         aiService.chat.mockResolvedValue({ content: 'Hello.', toolCalls: [] });
         const deadlineAt = Date.now() + 90 * 60 * 1000;

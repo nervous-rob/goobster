@@ -1,4 +1,4 @@
-import { lazy, StrictMode, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { lazy, StrictMode, Suspense, useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
     Navigate,
@@ -25,7 +25,6 @@ import { RecoverPage } from './shell/RecoverPage';
 import { RegisterPage } from './shell/RegisterPage';
 import { ForgotPage } from './shell/ForgotPage';
 import { VerifyEmailPage } from './shell/VerifyEmailPage';
-import { HostRoom } from './rooms/HostRoom';
 import { SharePage } from './rooms/SharePage';
 import { HomeRoom } from './rooms/HomeRoom';
 import { StudyRoom } from './rooms/StudyRoom';
@@ -39,20 +38,25 @@ import { ParlorRoom } from './rooms/ParlorRoom';
 import { ActivityRoom } from './rooms/ActivityRoom';
 import { FriendsView, MessagesView, PeopleRoom } from './rooms/PeopleRoom';
 import { ToolsRoom } from './rooms/ToolsRoom';
-import { SettingsRoom } from './rooms/settings/SettingsRoom';
 import { canonicalPath } from './lib/rooms';
 import { captureInstallPrompt, installChunkRecovery, registerServiceWorker } from './lib/pwa';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { featureRoute, installFeatureChunkGuard, lazyFeature } from './shell/FeatureChunk';
-import './styles.css';
 
-const Documentation = lazy(() => import('./docs/Documentation').then((m) => ({ default: m.Documentation })));
-
-function DocumentationGate() {
-    return <Suspense fallback={<main className="pane next-pane is-in"><div className="empty" role="status">Opening documentation…</div></main>}>
-        <Documentation />
-    </Suspense>;
+// These rooms ship in every installation. Leave the setup journeys, settings
+// panels and documentation out of the bundle needed to sign in or chat.
+function coreRoute(name: string, load: () => Promise<{ default: ComponentType }>) {
+    const Room = lazy(load);
+    return function CoreRoute() {
+        return <Suspense fallback={<main className="pane next-pane is-in"><div className="empty" role="status">Opening {name}…</div></main>}>
+            <Room />
+        </Suspense>;
+    };
 }
+
+const HostRoom = coreRoute('Host', () => import('./rooms/HostRoom').then((m) => ({ default: m.HostRoom })));
+const SettingsRoom = coreRoute('Settings', () => import('./rooms/settings/SettingsRoom').then((m) => ({ default: m.SettingsRoom })));
+const DocumentationGate = coreRoute('documentation', () => import('./docs/Documentation').then((m) => ({ default: m.Documentation })));
 
 // Feature rooms load on demand from their own chunks (lib/rooms.cjs `chunk`),
 // so a payload without the feature can leave them out (documentation/packaging.md).

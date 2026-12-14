@@ -630,6 +630,9 @@ describe('core runtime lifecycle', () => {
         return {
             eventBusService: worker('eventBus'),
             chatHistoryRetentionService: worker('retention'),
+            accountExportService: worker('exports'),
+            ledgerRetentionService: worker('ledger'),
+            instanceStateService: { isPaused: async () => false },
             selfDocsService: { seedOnStartup: async () => ({ acquired: false }) },
             workshopPinMigration: { runOnStartup: async () => ({ acquired: false }) },
             observatoryService: { autoResumeInterrupted: async () => [] },
@@ -673,6 +676,32 @@ describe('core runtime lifecycle', () => {
         await runtime.stop(); // idempotent
     });
 
+    test('the scheduler handles approval expiry and database checks until paused', async () => {
+        const deps = fakeDeps([]);
+        const cleanupOldResults = jest.fn().mockResolvedValue(undefined);
+        const checkDatabaseHealth = jest.fn().mockResolvedValue(true);
+        deps.aiSearchHandler = { cleanupOldResults };
+        deps.chatDb = { checkDatabaseHealth };
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+        let runtime;
+        try {
+            runtime = await startCoreRuntime({ gateway: new DisabledGateway(), logger: {}, deps });
+            await jest.advanceTimersByTimeAsync(5 * 60_000);
+            expect(cleanupOldResults).toHaveBeenCalledTimes(1);
+            expect(checkDatabaseHealth).not.toHaveBeenCalled();
+            await jest.advanceTimersByTimeAsync(5 * 60_000);
+            expect(cleanupOldResults).toHaveBeenCalledTimes(2);
+            expect(checkDatabaseHealth).toHaveBeenCalledTimes(1);
+            runtime.pauseNewWork();
+            await jest.advanceTimersByTimeAsync(10 * 60_000);
+            expect(cleanupOldResults).toHaveBeenCalledTimes(2);
+            expect(checkDatabaseHealth).toHaveBeenCalledTimes(1);
+        } finally {
+            await runtime?.stop();
+            jest.useRealTimers();
+        }
+    });
+
     test('with a live client: the Discord-bound workers start too and no separate follow-up ticker is needed', async () => {
         const log = [];
         const client = { user: { id: '900000000000000001', username: 'Goobster' }, isReady: () => true };
@@ -698,6 +727,8 @@ describe('core runtime lifecycle', () => {
         expect(runtime.started).toEqual(expect.arrayContaining(['eventBus', 'chatHistoryRetention', 'observatoryResume']));
         expect(runtime.skipped).toContain('selfDocs');
         expect(runtime.started).not.toContain('automation');
+        expect(runtime.started).not.toContain('searchCleanup');
+        expect(runtime.started).not.toContain('databaseHealth');
         expect(errors.join('\n')).toMatch(/selfDocs failed to start: corpus missing/);
         await runtime.stop();
     });

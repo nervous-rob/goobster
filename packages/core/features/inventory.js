@@ -179,6 +179,8 @@ const runtimeSteps = {
     projectTriggerCatchUp: 'projects',
     automation: 'core',
     followupDelivery: 'core',
+    searchCleanup: 'core',
+    databaseHealth: 'core',
     personalHeartbeat: 'core',
     spitballExpeditions: 'expeditions',
     memoryConsolidation: 'core',

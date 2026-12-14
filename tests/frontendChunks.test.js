@@ -9,6 +9,7 @@
  * synthetic inputs and a temp copy of the dist.
  */
 
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -28,12 +29,17 @@ let buildError = null;
 
 beforeAll(() => {
     if (fs.existsSync(path.join(DIST, '.vite', 'manifest.json')) && fs.existsSync(path.join(DIST, frontendChunks.CHUNKS_FILE))) return;
-    const vite = path.join(WEB, 'node_modules', '.bin', 'vite');
-    if (!fs.existsSync(vite)) {
-        buildError = 'vite is not installed in apps/web';
+    // npm may hoist the web workspace's Vite installation to the repository root.
+    let manifest;
+    try {
+        manifest = require.resolve('vite/package.json', { paths: [WEB] });
+    } catch (error) {
+        if (error.code !== 'MODULE_NOT_FOUND') throw error;
+        buildError = 'vite is not installed';
         return;
     }
-    const built = spawnSync(vite, ['build', '--logLevel', 'error'], { cwd: WEB, encoding: 'utf8', timeout: 170_000 });
+    const vite = path.resolve(path.dirname(manifest), require(manifest).bin.vite);
+    const built = spawnSync(process.execPath, [vite, 'build', '--logLevel', 'error'], { cwd: WEB, encoding: 'utf8', timeout: 170_000 });
     if (built.status !== 0) buildError = `vite build failed: ${(built.stderr || built.stdout || '').slice(-2000)}`;
 }, 180_000);
 
@@ -167,6 +173,27 @@ describe('the built portal', () => {
         const referenced = [...html.matchAll(/\/app\/(assets\/[^"']+)/g)].map(match => match[1]);
         expect(referenced.length).toBeGreaterThan(0);
         for (const file of referenced) expect([file, frontendChunks.fileFeature(file)]).toEqual([file, 'core']);
+    });
+
+    test('Host and Settings load on demand and remain available in a core-only build', () => {
+        if (!built()) return;
+        const manifest = JSON.parse(fs.readFileSync(path.join(DIST, '.vite', 'manifest.json'), 'utf8'));
+        for (const room of ['src/rooms/HostRoom.tsx', 'src/rooms/settings/SettingsRoom.tsx']) {
+            expect(manifest['index.html'].dynamicImports).toContain(room);
+            expect(frontendChunks.fileFeature(manifest[room].file)).toBe('core');
+        }
+    });
+
+    test('the shell links one complete stylesheet and its contents version the worker cache', () => {
+        if (!built()) return;
+        const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+        const css = fs.readFileSync(path.join(DIST, 'style.css'), 'utf8');
+        const stamp = createHash('sha256').update(css).digest('hex').slice(0, 12);
+        expect(html.match(/rel="stylesheet"/g)).toHaveLength(1);
+        expect(html).toContain(`href="/app/style.css" data-version="${stamp}"`);
+        expect(css).not.toContain('@import');
+        expect(css).toContain('--accent-rgb-dark:');
+        expect(css).toContain('.pane.next-pane');
     });
 
     test('dist/feature-chunks.json is the analysis the build wrote', () => {

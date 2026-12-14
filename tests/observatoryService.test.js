@@ -841,6 +841,9 @@ describe('background jobs', () => {
             userId, project: slug, language: 'bash',
             code: 'sleep 60', background: true
         });
+        // The job loop starts asynchronously. Reap only once A is stalled
+        // inside the segment, past its initial cancellation check.
+        await waitFor(() => releaseSegment);
         const handleA = a._jobs.get(jobId);
         const tokenA = handleA.leaseToken;
         expect(tokenA).toBeTruthy();

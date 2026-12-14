@@ -1661,14 +1661,25 @@ describe('erasure', () => {
 
 describe('event child recovery after a lost acknowledgement', () => {
     let settleSpy;
+    let jobLoops;
     beforeEach(() => {
         settleSpy = jest.spyOn(projectTriggerService, 'evaluateJobSettled').mockResolvedValue(0);
     });
-    afterEach(() => settleSpy.mockRestore());
+    afterEach(async () => {
+        // A terminal status precedes the snapshot, auto-render and settle hook.
+        // Keep this test's hook installed until those steps have finished.
+        try {
+            await Promise.all(jobLoops.mock.results.map(result => result.value));
+        } finally {
+            jobLoops.mockRestore();
+            settleSpy.mockRestore();
+        }
+    });
 
     async function fixture({ background = false, sandboxRun = async () => okSandboxResult } = {}) {
         const userId = nextUser();
         const obs = makeRealObservatory(sandboxRun);
+        jobLoops = jest.spyOn(obs, '_jobLoop');
         await seedProject(userId);
         const script = await seedScript(userId);
         const svc = makeService({ observatory: obs });

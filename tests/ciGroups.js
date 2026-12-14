@@ -327,6 +327,7 @@ const GROUPS = [
             'ensureMusicCli',
             'guildSettingsTtsVoice',
             'multiContextTTS',
+            'musicService',
             'notificationSounds',
             'parlorLiveAudio',
             'pcmUtils',

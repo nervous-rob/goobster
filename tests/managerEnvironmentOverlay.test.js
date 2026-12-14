@@ -13,6 +13,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'goobster-overlay-'));
+// The archive check must never back up the operator's actual database.
+if (!process.env.GOOBSTER_DB_URL) process.env.GOOBSTER_DB_PATH = path.join(ROOT, 'app.sqlite');
 
 const environment = require('@goobster/manager/environment');
 const { resolveSettings } = require('@goobster/manager/settings');

@@ -4,8 +4,6 @@
  */
 const db = require('../../db');
 
-const DB_HEALTH_CHECK_INTERVAL = 10 * 60 * 1000; // 10 minutes
-
 /**
  * Logs a system event to the database
  * @param {string} level - The log level (ERROR, WARN, INFO, DEBUG)
@@ -116,9 +114,6 @@ async function checkDatabaseHealth() {
         return false;
     }
 }
-
-// Schedule periodic database health checks (unref: never keeps process alive)
-setInterval(checkDatabaseHealth, DB_HEALTH_CHECK_INTERVAL).unref?.();
 
 /**
  * Diagnoses database connection issues with detailed reporting

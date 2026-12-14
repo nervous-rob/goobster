@@ -1,5 +1,4 @@
 const db = require('../db');
-const memoryService = require('./memoryService');
 
 /**
  * Counts-only server activity tracking (feeds /wrapped). One aggregated row
@@ -16,11 +15,16 @@ class ActivityService {
     async recordMessage({ guildId, channelId, userId }) {
         try {
             if (!guildId || !channelId || !userId) return;
-            if (await memoryService.isChannelExcluded(guildId, channelId)) return;
 
+            // Check the current privacy rule in the same statement as the
+            // counter update, including when today's row already exists.
             await db.run(
                 `INSERT INTO guild_activity (guildId, channelId, userId, day, messageCount)
-                 VALUES (@guildId, @channelId, @userId, date('now'), 1)
+                 SELECT @guildId, @channelId, @userId, date('now'), 1
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM memory_channel_exclusions
+                     WHERE guildId = @guildId AND channelId = @channelId
+                 )
                  ON CONFLICT(guildId, channelId, userId, day)
                  DO UPDATE SET messageCount = messageCount + 1`,
                 { guildId, channelId, userId }

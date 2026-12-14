@@ -19,6 +19,11 @@ CI matrix that runs both on a runner of each target. Only a target with an
 executed smoke run counts as proven. Everything else in this document is
 labelled **unverified**.
 
+The matrix and smoke runs below record the original N1 dependency versions.
+The current build uses Sharp 0.35, whose native packages come from npm.
+Run the audit and smoke checks again for each new lockfile before relying
+on the recorded platform baselines.
+
 ## Status at a glance
 
 | Target | Runner label | Executed smoke run | Status |
@@ -102,7 +107,12 @@ natives were never exercised. It:
    prebuild for the target is present.
 5. Reads the header of every native binary (`scripts/lib/nativeBinaryInfo.js`,
    pure JavaScript; ELF, Mach-O thin and fat, PE) and fails if any is for
-   another architecture or format.
+   another architecture or format. It also checks the target's
+   `@img/sharp-<platform>-<arch>` addon and requires every libvips library
+   in its import table. Windows bundles both DLLs with the addon. Linux
+   and macOS use a separate `@img/sharp-libvips-<platform>-<arch>` package.
+   npm checks these packages against the lockfile integrity hashes. The
+   manifest's `libvips` field lists the library paths in the payload.
 
 ### How it is smoked
 
@@ -154,11 +164,9 @@ an actionable failure (the script adds the advice) rather than a stack trace.
 
 - The repository declares Node >= 20 and CI runs Node 22; bundling the line
   CI already tests keeps the proof honest.
-- `better-sqlite3` 11.10.0 (the lockfile version) ships prebuilds for ABI
-  115 (Node 20) and 127 (Node 22) and has **none** for ABI 137 or 141
-  (Node 24 and 25); the download returns 404. Node 24 is therefore not an
-  option until `better-sqlite3` is upgraded, and the upgrade is a runtime
-  change outside this proof.
+- The original audit found prebuilds of `better-sqlite3` 11.10.0 for
+  ABI 115 (Node 20) and 127 (Node 22). Downloads for ABI 137 and 141
+  (Node 24 and 25) returned 404 for that version.
 - Node 20 is end-of-life; Node 22 is in maintenance LTS and its end of life
   is expected around April 2027 (verify before the release phase). The pin
   must be revisited with the first release cut and again before that date.
@@ -185,16 +193,12 @@ regenerated with `node scripts/package-audit-upstream.js`.
 | `libsodium-wrappers`, `opusscript` | - | WebAssembly, no native binary | npm | none | ISC, MIT |
 | `pdf-parse` / `pdfjs-dist` | - | JavaScript | npm | none | Apache-2.0 |
 
-Packaging consequences:
+**Packaging the current build**
 
-- Two modules (`better-sqlite3`, `sharp`) download from **GitHub release
-  assets at install time**, not from npm. The payload build therefore needs
-  network access to `github.com` and has no npm integrity record for those
-  two assets. The audit reports `integrityChecked: false` for them. Before
-  release, the build should pin and verify their checksums or mirror them.
-- `sharp` 0.32.6 is the version that downloads libvips at install. Later
-  versions ship it as npm packages, which would be integrity-checked.
-- `sqlite-vec`, `@napi-rs/canvas` and `@snazzah/davey` select the right
+- `better-sqlite3` downloads a **GitHub release asset at install time**.
+  The build needs access to `github.com` and has no npm integrity record
+  for that asset. Before release, pin and verify its checksum or mirror it.
+- `sharp`, `sqlite-vec`, `@napi-rs/canvas` and `@snazzah/davey` select the right
   package through npm `optionalDependencies`. `npm ci` on the target host
   installs the matching one; a payload built on one OS can **not** be
   reused for another, which is why the build is host-only and CI builds
@@ -499,10 +503,9 @@ Findings, not legal advice:
   before hashing (so they reach neither the catalogue nor the licence
   list), the smoke check's `payload.exclusive-absence` fails if one ships,
   and `tests/payloadManifest.test.js` asserts the unreferenced list is empty.
-- libvips and the libraries sharp bundles with it are LGPL-3.0 and similar.
-  They are shipped as separate shared libraries in `sharp/vendor`, which
-  keeps them replaceable; sharp's own `THIRD-PARTY-NOTICES.md` is shipped in
-  the payload and the installer must preserve it and the attributions.
+- libvips and the libraries Sharp bundles with it are LGPL-3.0 and similar.
+  The `@img` packages ship separate, replaceable shared libraries. Preserve
+  the licence notices and attributions in the installer.
 - `sqlite-vec` is dual licensed (npm reports `MIT OR Apache`), `rc` and
   `expand-template` offer MIT as one option, Node itself ships its
   `LICENSE`, which the payload carries in `runtime/`.

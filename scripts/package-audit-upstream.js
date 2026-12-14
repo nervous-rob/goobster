@@ -35,11 +35,11 @@ const NODE_ABI = rules.pins.moduleVersion;
 
 /** Per target: names each upstream uses for the same platform. */
 const NAMES = {
-    'linux-x64': { sqliteVec: 'sqlite-vec-linux-x64', canvas: '@napi-rs/canvas-linux-x64-gnu', davey: '@snazzah/davey-linux-x64-gnu', libvips: 'linux-x64' },
-    'linux-arm64': { sqliteVec: 'sqlite-vec-linux-arm64', canvas: '@napi-rs/canvas-linux-arm64-gnu', davey: '@snazzah/davey-linux-arm64-gnu', libvips: 'linux-arm64v8' },
-    'darwin-x64': { sqliteVec: 'sqlite-vec-darwin-x64', canvas: '@napi-rs/canvas-darwin-x64', davey: '@snazzah/davey-darwin-x64', libvips: 'darwin-x64' },
-    'darwin-arm64': { sqliteVec: 'sqlite-vec-darwin-arm64', canvas: '@napi-rs/canvas-darwin-arm64', davey: '@snazzah/davey-darwin-arm64', libvips: 'darwin-arm64v8' },
-    'win32-x64': { sqliteVec: 'sqlite-vec-windows-x64', canvas: '@napi-rs/canvas-win32-x64-msvc', davey: '@snazzah/davey-win32-x64-msvc', libvips: 'win32-x64' }
+    'linux-x64': { sqliteVec: 'sqlite-vec-linux-x64', canvas: '@napi-rs/canvas-linux-x64-gnu', davey: '@snazzah/davey-linux-x64-gnu' },
+    'linux-arm64': { sqliteVec: 'sqlite-vec-linux-arm64', canvas: '@napi-rs/canvas-linux-arm64-gnu', davey: '@snazzah/davey-linux-arm64-gnu' },
+    'darwin-x64': { sqliteVec: 'sqlite-vec-darwin-x64', canvas: '@napi-rs/canvas-darwin-x64', davey: '@snazzah/davey-darwin-x64' },
+    'darwin-arm64': { sqliteVec: 'sqlite-vec-darwin-arm64', canvas: '@napi-rs/canvas-darwin-arm64', davey: '@snazzah/davey-darwin-arm64' },
+    'win32-x64': { sqliteVec: 'sqlite-vec-windows-x64', canvas: '@napi-rs/canvas-win32-x64-msvc', davey: '@snazzah/davey-win32-x64-msvc' }
 };
 
 function version(name) {
@@ -129,22 +129,18 @@ async function auditTarget(targetId, work) {
     const bs3Url = `https://github.com/WiseLibs/better-sqlite3/releases/download/v${bs3}/better-sqlite3-v${bs3}-node-v${NODE_ABI}-${platform}-${arch}.tar.gz`;
     result['better-sqlite3'] = await probe(bs3Url, dir, 'better-sqlite3');
 
-    const sharp = version('sharp').version;
-    const sharpUrl = `https://github.com/lovell/sharp/releases/download/v${sharp}/sharp-v${sharp}-napi-v7-${platform}-${arch}.tar.gz`;
-    result.sharp = await probe(sharpUrl, dir, 'sharp');
-    // sharp pins its libvips build in its own package.json ("config.libvips"), which the lockfile does not carry.
-    const libvipsVersion = require('sharp/package.json').config.libvips;
-    const libvipsUrl = `https://github.com/lovell/sharp-libvips/releases/download/v${libvipsVersion}/libvips-${libvipsVersion}-${names.libvips}.tar.gz`;
-    result['sharp-libvips'] = await probe(libvipsUrl, dir, 'sharp-libvips');
-
-    for (const [label, name] of [['sqlite-vec', names.sqliteVec], ['@napi-rs/canvas', names.canvas], ['@snazzah/davey', names.davey]]) {
+    const target = rules.resolveTarget(targetId);
+    const { sharp, libvips } = rules.sharpPackages(target);
+    const packages = { sharp, 'sqlite-vec': names.sqliteVec, '@napi-rs/canvas': names.canvas, '@snazzah/davey': names.davey };
+    if (libvips !== sharp) packages['sharp-libvips'] = libvips;
+    for (const [label, name] of Object.entries(packages)) {
         const entry = lock.packages[`node_modules/${name}`];
         if (!entry) { result[label] = { available: false, error: `${name} is not in package-lock.json` }; continue; }
         result[label] = await probe(entry.resolved, dir, label, entry.integrity, name);
     }
 
     // The pinned runtime itself: its minimum OS is the floor for everything else.
-    const nodeAsset = rules.nodeDownload(rules.resolveTarget(targetId));
+    const nodeAsset = rules.nodeDownload(target);
     const nodeDir = path.join(dir, 'x-node');
     const nodeFile = path.join(dir, nodeAsset.file);
     if (!fs.existsSync(nodeFile)) await download(nodeAsset.url, nodeFile);

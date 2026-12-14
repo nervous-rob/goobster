@@ -22,15 +22,16 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
 
-# Workspace manifests must all be present before npm ci (monorepo).
+# Stage only server workspaces. The API image serves the prebuilt portal.
 COPY package*.json ./
 COPY packages/core/package.json packages/core/
 COPY apps/bot/package.json apps/bot/
 COPY apps/api/package.json apps/api/
-COPY apps/web/package.json apps/web/
+COPY apps/manager/package.json apps/manager/
+COPY apps/mcp/package.json apps/mcp/
 COPY apps/sandbox/package.json apps/sandbox/
 RUN if [ "$(uname -m)" = "aarch64" ]; then export CFLAGS="-DOPUS_ARM_MAY_HAVE_NEON_INTR"; fi && \
-    npm ci --omit=dev
+    npm ci --omit=dev --workspaces --no-audit --no-fund
 
 COPY . .
 
