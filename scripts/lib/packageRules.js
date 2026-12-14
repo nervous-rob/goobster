@@ -129,7 +129,7 @@ function sharpPackages(target) {
  * npm can silently skip optional packages. Check the actual addon and every
  * versioned libvips library named in its ELF, Mach-O or PE import table.
  */
-function checkSharpBinaries(binaries, target) {
+function checkSharpBinaries(binaries, target, entries = []) {
     const packages = sharpPackages(target);
     const addon = binaries.find(({ rel }) => rel.startsWith(`app/node_modules/${packages.sharp}/lib/sharp-${target.id}-`) && rel.endsWith('.node'));
     if (!addon) return { libvips: [], violations: [{ rule: 'missing-sharp-addon', rel: packages.sharp }] };
@@ -142,6 +142,14 @@ function checkSharpBinaries(binaries, target) {
     const violations = libvips
         .filter(file => !binaries.some(({ rel }) => rel === file))
         .map(rel => ({ rule: 'missing-libvips-binary', rel }));
+    if (target.id === 'linux-x64') {
+        const wasm = addon.rel.replaceAll('sharp-linux-x64', 'sharp-wasm32');
+        for (const rel of [wasm + '.js', wasm + '.wasm']) {
+            if (!entries.some(entry => entry.rel === rel && entry.type === 'file')) {
+                violations.push({ rule: 'missing-sharp-wasm-fallback', rel });
+            }
+        }
+    }
     return { libvips, violations };
 }
 

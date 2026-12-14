@@ -113,6 +113,8 @@ natives were never exercised. It:
    and macOS use a separate `@img/sharp-libvips-<platform>-<arch>` package.
    npm checks these packages against the lockfile integrity hashes. The
    manifest's `libvips` field lists the library paths in the payload.
+   Linux x64 also carries the matching `@img/sharp-wasm32` fallback for
+   CPUs and virtual machines that lack x86-64-v2 instructions.
 
 ### How it is smoked
 

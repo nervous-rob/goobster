@@ -434,9 +434,8 @@ function pruneForTarget(nodeModules, target) {
     }
     for (const name of fs.readdirSync(sodium)) if (name !== keep) drop(`sodium-native/prebuilds/${name}`);
 
-    // Some npm versions install both libc variants and the WASM fallback.
-    // The payload always uses native Sharp and Linux targets use glibc.
-    drop('@img/sharp-wasm32');
+    // Sharp needs the WebAssembly fallback on Linux CPUs without x86-64-v2.
+    if (target.id !== 'linux-x64') drop('@img/sharp-wasm32');
     if (target.platform === 'linux') {
         drop(`@img/sharp-linuxmusl-${target.arch}`);
         drop(`@img/sharp-libvips-linuxmusl-${target.arch}`);
@@ -827,7 +826,7 @@ async function main() {
     // 4. Verify what was produced.
     const entries = walk(outDir);
     const binaries = inspectBinaries(outDir, entries);
-    const sharp = rules.checkSharpBinaries(binaries, target);
+    const sharp = rules.checkSharpBinaries(binaries, target, entries);
     const violations = [
         ...rules.validatePayloadEntries(entries),
         ...rules.findCompileTraces(entries),

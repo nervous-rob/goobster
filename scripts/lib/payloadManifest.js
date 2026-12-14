@@ -166,8 +166,8 @@ const probeCache = new Map();
 
 /**
  * Package names among `candidates` that the installed package at `dir` names
- * as a whole string literal: a direct `require('x')` or a probe table of
- * optional backends (`['sodium-native', ...]`) that is required by name.
+ * as a whole string literal or imports via a package subpath. Sharp loads
+ * its optional WebAssembly backend with require('@img/sharp-wasm32/sharp.node').
  */
 function probedPackages(dir, candidates) {
     let text = probeCache.get(dir);
@@ -195,7 +195,8 @@ function probedPackages(dir, candidates) {
     }
     return candidates.filter((name) => {
         const quoted = name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-        return new RegExp(`(['"\`])${quoted}\\1`).test(text);
+        return new RegExp(`(['"\`])${quoted}\\1`).test(text)
+            || new RegExp(`\\brequire\\s*\\(\\s*(['"\`])${quoted}/[\\w./-]+\\1\\s*\\)`).test(text);
     });
 }
 

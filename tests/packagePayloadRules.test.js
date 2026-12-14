@@ -133,6 +133,10 @@ describe('validateBinaryTargets', () => {
 describe('checkSharpBinaries', () => {
     test('the lockfile pins the optional native packages for every target', () => {
         const { packages } = require('../package-lock.json');
+        expect(packages['node_modules/@img/sharp-wasm32']).toMatchObject({
+            version: packages['node_modules/sharp'].version,
+            integrity: expect.stringMatching(/^sha512-/)
+        });
         for (const id of Object.keys(rules.TARGETS)) {
             const { sharp, libvips } = rules.sharpPackages(rules.resolveTarget(id));
             for (const name of new Set([sharp, libvips])) {
@@ -141,6 +145,22 @@ describe('checkSharpBinaries', () => {
                     integrity: expect.stringMatching(/^sha512-/)
                 });
             }
+        }
+    });
+
+    test('Linux x64 also needs the matching WebAssembly fallback for older CPUs', () => {
+        const target = rules.resolveTarget('linux-x64');
+        const addon = {
+            rel: 'app/node_modules/@img/sharp-linux-x64/lib/sharp-linux-x64-0.35.6.node',
+            info: { needed: ['libvips-cpp.so.42'] }
+        };
+        const binaries = [addon, file('app/node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.42')];
+        const wasm = 'app/node_modules/@img/sharp-wasm32/lib/sharp-wasm32-0.35.6.node';
+        const files = [file(wasm + '.js'), file(wasm + '.wasm')];
+        expect(rules.checkSharpBinaries(binaries, target, files).violations).toEqual([]);
+        for (const missing of files) {
+            expect(rules.checkSharpBinaries(binaries, target, files.filter(entry => entry !== missing)).violations)
+                .toEqual([{ rule: 'missing-sharp-wasm-fallback', rel: missing.rel }]);
         }
     });
 
